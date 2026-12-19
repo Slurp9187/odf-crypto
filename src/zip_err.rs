@@ -136,6 +136,13 @@ mod tests {
                 if !ZIP_RETURNING.iter().any(|m| line.contains(m)) {
                     continue;
                 }
+                if line.contains("let Ok(") {
+                    panic!(
+                        "{name}:{} discards a ZipError with `let Ok(..) else`; match FileNotFound explicitly and route other errors through zip_err::message:\n  {}",
+                        i + 1,
+                        line.trim()
+                    );
+                }
                 // Check ONLY this call's own `map_err`, which is on its line or
                 // the next one or two. A fixed multi-line window is wrong here
                 // and was caught failing on a clean tree: in `rebuild_zip` a

@@ -1,6 +1,9 @@
 //! Encrypt arc tests (issues #19-#23).
 
+use std::io::Cursor;
+
 use zip::CompressionMethod;
+use zip::ZipArchive;
 
 use crate::classify::classify;
 use crate::decrypt::{decrypt, DecryptError};
@@ -1201,4 +1204,43 @@ fn encrypt_output_has_no_non_encrypted_entries() {
     let class = classify(&encrypted).expect("classifies");
     assert!(class.package_encrypted);
     assert!(!class.has_non_encrypted_entries);
+}
+
+// --- read_input_mimetype_member: only FileNotFound means absent ---
+
+#[test]
+fn missing_mimetype_member_returns_none() {
+    let bytes = zip_with(&[("content.xml", b"<x/>")]);
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).expect("zip opens");
+    assert_eq!(
+        super::read_input_mimetype_member(&mut archive).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn corrupt_mimetype_local_header_is_an_error_not_absent() {
+    let mut bytes = zip_with(&[("mimetype", MIME_TEXT.as_bytes()), ("content.xml", b"<x/>")]);
+    let mut pos = None;
+    for i in 0..bytes.len().saturating_sub(30) {
+        if bytes[i..i + 4] == *b"PK\x03\x04" {
+            let nlen = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
+            if nlen >= 8
+                && i + 30 + nlen <= bytes.len()
+                && &bytes[i + 30..i + 30 + nlen] == b"mimetype"
+            {
+                pos = Some(i);
+                break;
+            }
+        }
+    }
+    let pos = pos.expect("local header for mimetype");
+    bytes[pos..pos + 4].copy_from_slice(b"XXXX");
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).expect("central directory opens");
+    let err = super::resolve_mimetype(&mut archive, Some(MIME_TEXT))
+        .expect_err("corrupt mimetype must not fall back to classify media type");
+    assert!(
+        matches!(err, EncryptError::Zip(_)),
+        "expected EncryptError::Zip, got {err:?}"
+    );
 }

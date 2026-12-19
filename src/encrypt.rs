@@ -12,6 +12,7 @@ use std::io::Read;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, Event};
 use quick_xml::Writer;
 use secure_gate::{RevealSecret, RevealSecretMut};
+use zip::result::ZipError;
 use zip::ZipArchive;
 
 use crate::limits::{
@@ -21,6 +22,7 @@ use crate::limits::{
 use crate::sensitive::DerivedKey;
 use crate::types::{Mode, StartKeyAlg};
 use crate::uris;
+use crate::zip_err;
 use crate::DetectError;
 
 /// The one profile this arc writes (plan §1's last row, §2's emit table).
@@ -825,8 +827,10 @@ fn is_xml_char(c: char) -> bool {
 fn read_input_mimetype_member<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
 ) -> Result<Option<Vec<u8>>, EncryptError> {
-    let Ok(mut file) = archive.by_name("mimetype") else {
-        return Ok(None);
+    let mut file = match archive.by_name("mimetype") {
+        Ok(file) => file,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(err) => return Err(EncryptError::Zip(zip_err::message(&err))),
     };
     let mut buf = Vec::new();
     file.by_ref()
